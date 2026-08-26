@@ -109,7 +109,7 @@ export class ImeCoordinator {
         this.normalLikeDefaultsApplied.get(editor) === true,
       ) ?? evaluateRules(before, after, settings.rules);
 
-    if (this.shouldSkipAction(editor, action) && !normalLike) {
+    if (this.shouldSkipAction(editor, action)) {
       this.logger.debug(`Duplicated ${action} action skipped`);
       return;
     }

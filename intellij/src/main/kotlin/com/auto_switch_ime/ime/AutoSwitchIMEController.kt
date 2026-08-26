@@ -148,7 +148,7 @@ class AutoSwitchIMEController : Disposable {
             val observedCapsLock = NativeImeSys.imeCapsMessageStateOrNull()
             val duplicated = ActionDeduplicator.shouldSkip(editor, action)
 
-            if (duplicated && !normalLike) {
+            if (duplicated) {
                 AutoSwitchIMELogger.debug("$source: duplicated $action action skipped")
                 return@captureEvent
             }
