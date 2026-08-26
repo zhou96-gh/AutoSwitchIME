@@ -13,7 +13,7 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, OpenEventW, OpenProcess, ResetEvent, SetEvent,
-    WaitForSingleObject,
+    WaitForSingleObject, EVENT_MODIFY_STATE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId,
@@ -214,18 +214,26 @@ fn publish_rime_state(ascii_mode: bool, composing: bool) -> bool {
 
 fn wait_for_rime_state_change(timeout_ms: u32) -> i32 {
     unsafe {
-        let event = OpenEventW(SYNCHRONIZE, 0, CHANGE_EVENT_NAME.as_ptr());
+        let event = OpenEventW(
+            SYNCHRONIZE | EVENT_MODIFY_STATE,
+            0,
+            CHANGE_EVENT_NAME.as_ptr(),
+        );
         if event.is_null() {
             return -1;
         }
         let result = WaitForSingleObject(event, timeout_ms);
-        if result == 0 {
+        let reset_failed = if result == 0 {
             // Manual-reset broadcasts to every current reader. The shared state stores the
             // latest sequence, so coalescing a concurrent notification cannot lose state.
-            ResetEvent(event);
-        }
+            ResetEvent(event) == 0
+        } else {
+            false
+        };
         CloseHandle(event);
-        if result == 0 {
+        if reset_failed {
+            -2
+        } else if result == 0 {
             1
         } else if result == WAIT_TIMEOUT {
             0
