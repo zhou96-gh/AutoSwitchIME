@@ -28,6 +28,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.fileEditor.FileEditorManager
 import kotlinx.coroutines.runBlocking
 import java.util.ArrayDeque
 import java.util.Collections
@@ -38,6 +39,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
+import javax.swing.SwingUtilities
 import javax.swing.Timer
 
 @Service(Service.Level.APP)
@@ -62,7 +64,11 @@ class AutoSwitchIMEController : Disposable {
         isRepeats = false
     }
     private val keyEventDispatcher = java.awt.KeyEventDispatcher { event ->
-        if (event.id == KeyEvent.KEY_RELEASED && AutoSwitchIMESettings.instance.enabled) {
+        if (
+            event.id == KeyEvent.KEY_RELEASED &&
+            AutoSwitchIMESettings.instance.enabled &&
+            findFocusedMainEditor() != null
+        ) {
             keyReleaseRefreshTimer.restart()
         }
         false
@@ -97,13 +103,9 @@ class AutoSwitchIMEController : Disposable {
     fun getTrackedState(): ImeState = gateway.getTrackedState()
 
     fun getCurrentState(): ImeState {
-        val editor = EditorFactory.getInstance().allEditors.firstOrNull(::isPlatformEditorFocused)
+        val editor = findFocusedMainEditor()
             ?: return gateway.getTrackedState()
-        return if (isPlatformEditorFocused(editor)) {
-            gateway.getCurrentState(readObservedCapsLock())
-        } else {
-            gateway.getTrackedState()
-        }
+        return gateway.getCurrentState(readObservedCapsLock())
     }
 
     fun setAsciiMode(ascii: Boolean) {
@@ -133,7 +135,7 @@ class AutoSwitchIMEController : Disposable {
 
             val settings = AutoSwitchIMESettings.instance
             coordinatorState.setEnabled(settings.enabled)
-            if (!settings.enabled || !editor.contentComponent.hasFocus()) return@captureEvent
+            if (!settings.enabled || !isPlatformEditorFocused(editor)) return@captureEvent
 
             coordinatorState.focusEditor(editor)
             val normalLike = normalLikeOverride ?: VimModeChecker.isNormalLikeMode(editor)
@@ -206,9 +208,7 @@ class AutoSwitchIMEController : Disposable {
 
     private fun requestPhysicalStateRefresh(observedCapsLock: Boolean? = null) {
         if (disposed.get()) return
-        val focusedEditor = EditorFactory.getInstance().allEditors.firstOrNull {
-            !it.isDisposed && it.contentComponent.hasFocus()
-        } ?: return
+        val focusedEditor = findFocusedMainEditor() ?: return
         postEvent(CoordinatorEvent.RefreshPhysicalState(focusedEditor, observedCapsLock))
     }
 
@@ -317,9 +317,31 @@ class AutoSwitchIMEController : Disposable {
     }
 
     private fun isPlatformEditorFocused(editor: Editor): Boolean {
-        if (editor.isDisposed || !editor.contentComponent.hasFocus()) return false
+        if (!isMainEditor(editor)) return false
+
+        val contentComponent = editor.contentComponent
+        val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val focusOwner = focusManager.focusOwner ?: return false
+        if (focusOwner !== contentComponent && !SwingUtilities.isDescendingFrom(focusOwner, contentComponent)) {
+            return false
+        }
+
+        val editorWindow = SwingUtilities.getWindowAncestor(contentComponent) ?: return false
+        if (focusManager.focusedWindow !== editorWindow) return false
+
         val foregroundProcessId = NativeImeSys.imeForegroundProcessId()
         return foregroundProcessId != 0L && foregroundProcessId == ProcessHandle.current().pid()
+    }
+
+    private fun isMainEditor(editor: Editor): Boolean {
+        if (editor.isDisposed) return false
+        val project = editor.project ?: return false
+        if (project.isDisposed) return false
+        return FileEditorManager.getInstance(project).selectedTextEditor === editor
+    }
+
+    private fun findFocusedMainEditor(): Editor? {
+        return EditorFactory.getInstance().allEditors.firstOrNull(::isPlatformEditorFocused)
     }
 
     private fun readObservedCapsLock(): Boolean? {
@@ -347,9 +369,7 @@ class AutoSwitchIMEController : Disposable {
         ActionDeduplicator.invalidate()
         ApplicationManager.getApplication().invokeLater {
             if (disposed.get()) return@invokeLater
-            val focusedEditor = EditorFactory.getInstance().allEditors.firstOrNull {
-                !it.isDisposed && it.contentComponent.hasFocus()
-            } ?: return@invokeLater
+            val focusedEditor = findFocusedMainEditor() ?: return@invokeLater
             CaretColorManager.updateCaretColor(focusedEditor, state)
             val strictNormal = VimModeChecker.isStrictNormalMode(focusedEditor)
             if (NormalModePolicy.shouldEnforceEnglish(

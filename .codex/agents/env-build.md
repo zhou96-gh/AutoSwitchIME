@@ -27,7 +27,8 @@ IntelliJ 主 JAR 必须包含 40×40 SVG 插件 Logo：`META-INF/pluginIcon.svg`
 - 平时运行测试或重新创建容器不需要重建镜像；只有 `Dockerfile`、`docker-compose.yml` 或基础工具链版本变化时才运行 `docker compose build`。
 - 本项目的开发容器用于测试、构建和打包，默认按 `docker compose run --rm dev ...` 临时容器使用；不作为常驻服务接入 Supervisor。
 - “清理容器垃圾”默认只清理本项目临时容器、无用网络和 Docker build cache，例如 `docker compose down --remove-orphans`、`docker builder prune -f`。
-- 未经明确要求，不删除 `rimevim-dev:latest` 镜像、`rimevimime_*` 依赖缓存 volume、`vscode/node_modules/`、`ime-sys/target/` 等可复用依赖缓存；`packages/` 不适用此规则，完整打包前必须清理历史安装包。
+- 项目镜像显式命名为 `object-项目名:环境`，环境只写在标签中；实际镜像与缓存 volume 名称通过当前 Compose 配置查询，不从历史项目名推导。
+- 未经明确要求，不删除当前 Compose 使用的项目镜像、依赖缓存 volume、`vscode/node_modules/`、`ime-sys/target/` 等可复用依赖缓存；`packages/` 不适用此规则，完整打包前必须清理历史安装包。
 - 只有用户明确要求“全清/重新下载依赖/删除镜像或 volume”时，才删除镜像、volume 或工作区构建产物。
 
 ### 版本要求
@@ -76,6 +77,10 @@ ime-sys/target/x86_64-pc-windows-gnu/release/
 └── ime-diag.exe        # CLI 诊断工具
 ```
 
+## 打包与校验
+
+- 每次打包前只清理 `packages/` 内的历史 IntelliJ ZIP、VSCode VSIX 和 Rime ZIP。打包后只保留本次三个安装包，逐个核对文件名和插件元数据版本；产物命名见“发布产物”。
+
 ## 构建注意事项
 
 - `buildSearchableOptions` 在 PhpStorm 2026.1 下报 `ClassNotFoundException` → `-x buildSearchableOptions -x prepareJarSearchableOptions`
@@ -99,7 +104,7 @@ ime-sys/target/x86_64-pc-windows-gnu/release/
 ### 发布顺序
 
 1. 根据改动类型升级版本，并同步全部版本源和 `CHANGELOG.md`。
-2. 清理 `packages/` 中全部历史安装包，运行 `scripts/build-all.sh` 生成三个附件；目录中只保留本次版本的 IntelliJ ZIP、VSCode VSIX 和 Rime ZIP。
+2. 运行 `scripts/build-all.sh` 生成三个附件，脚本须执行“打包与校验”中的清理要求。
 3. 运行版本一致性、IntelliJ 插件、VSCode 扩展和 Rime 状态桥检查，并记录三个附件的 SHA-256。
 4. 在 `develop` 提交并推送发布变更，创建以 `master` 为目标分支的 PR；验证 PR 内容后合入 `master`。
 5. 确认远端 `master` 指向发布提交，再创建带注释的 `v<version>` 标签并推送该标签。
@@ -110,5 +115,4 @@ ime-sys/target/x86_64-pc-windows-gnu/release/
 ### 重新发布与清理
 
 - 已公开版本发现产物遗漏或打包错误时必须升级 patch 版本重新发布，不覆盖或复用原标签。
-- 本地 `packages/` 不保留旧版本产物；`scripts/build-all.sh` 每次执行时必须先清空已有的项目安装包。
 - 远端旧 Release 及其标签不随本地包清理自动删除；只有用户明确指定时才能删除，删除前必须再次核对旧版本号和目标 Release。

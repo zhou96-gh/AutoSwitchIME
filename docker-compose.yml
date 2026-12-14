@@ -8,7 +8,7 @@ services:
         - https_proxy=${https_proxy:-}
         - HTTP_PROXY=${HTTP_PROXY:-}
         - HTTPS_PROXY=${HTTPS_PROXY:-}
-    image: rimevim-dev:latest
+    image: object-autoswitchime:dev
     container_name: rimevim-dev
     hostname: rimevim-dev
     working_dir: /workspace
